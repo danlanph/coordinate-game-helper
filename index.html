@@ -1,0 +1,450 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manhattan Distance Game</title>
+<style>
+* { box-sizing: border-box; }
+
+body {
+    font-family: Arial, sans-serif;
+    margin: 20px;
+    background: #f5f6fa;
+    color: #222;
+}
+
+.container {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 25px;
+    align-items: flex-start;
+}
+
+.grid-container {
+    background: white;
+    padding: 15px;
+    border-radius: 8px;
+    box-shadow: 0 2px 8px #0002;
+}
+
+.canvas-wrapper {
+    position: relative;
+}
+
+canvas {
+    display: block;
+    max-width: 100%;
+    height: auto;
+}
+
+#tooltip {
+    position: absolute;
+    display: none;
+    pointer-events: none;
+    background: #222;
+    color: white;
+    padding: 6px 10px;
+    border-radius: 5px;
+    font-size: 13px;
+    white-space: nowrap;
+    z-index: 10;
+}
+
+.controls {
+    background: white;
+    padding: 20px;
+    border-radius: 8px;
+    width: 320px;
+    box-shadow: 0 2px 8px #0002;
+}
+
+.input-row { margin-bottom: 14px; }
+
+label {
+    display: block;
+    margin-bottom: 5px;
+    font-weight: bold;
+}
+
+input {
+    width: 100%;
+    padding: 9px;
+    font-size: 16px;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+}
+
+button {
+    padding: 10px 15px;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 14px;
+    margin-right: 5px;
+}
+
+.add-btn { background: #2878d0; color: white; }
+.reset-btn { background: #dc3545; color: white; }
+
+button:hover { opacity: .85; }
+
+.legend {
+    margin-top: 20px;
+    line-height: 2;
+    font-size: 14px;
+}
+
+.legend span {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    margin-right: 8px;
+}
+
+.blue { background: blue; }
+.orange { background: orange; }
+.green { background: green; }
+.purple { background: purple; }
+
+.history { margin-top: 25px; }
+
+.history-item {
+    padding: 10px;
+    margin-bottom: 8px;
+    background: #f0f2f5;
+    border-radius: 4px;
+    font-size: 14px;
+}
+
+#message {
+    color: #c0392b;
+    font-size: 13px;
+    margin-top: 10px;
+}
+
+.stats {
+    font-size: 13px;
+    color: #555;
+    margin-top: 15px;
+}
+</style>
+</head>
+
+<body>
+
+<h1>Manhattan Distance Game</h1>
+<p>Enter each guessed coordinate and its Manhattan distance from the hidden coordinate.</p>
+
+<div class="container">
+
+<div class="grid-container">
+    <div class="canvas-wrapper">
+        <canvas id="grid" width="555" height="555"></canvas>
+        <div id="tooltip"></div>
+    </div>
+    <div class="stats" id="stats"></div>
+</div>
+
+<div class="controls">
+
+<h2>Add a Guess</h2>
+
+<div class="input-row">
+    <label for="guessX">X Coordinate (0–100)</label>
+    <input type="number" id="guessX" min="0" max="100" step="1" value="50">
+</div>
+
+<div class="input-row">
+    <label for="guessY">Y Coordinate (0–100)</label>
+    <input type="number" id="guessY" min="0" max="100" step="1" value="50">
+</div>
+
+<div class="input-row">
+    <label for="distance">Manhattan Distance</label>
+    <input type="number" id="distance" min="0" max="200" step="1" placeholder="Enter distance">
+</div>
+
+<button class="add-btn" onclick="addGuess()">Add Guess</button>
+<button class="reset-btn" onclick="resetGame()">Reset</button>
+
+<div id="message"></div>
+
+<div class="legend">
+<h3>Legend</h3>
+<div><span class="blue"></span> Possible coordinate</div>
+<div><span class="orange"></span> Matches a distance</div>
+<div><span class="green"></span> Matches ALL guesses</div>
+<div><span class="purple"></span> Guessed coordinate</div>
+</div>
+
+<div class="history">
+<h3>Guess History</h3>
+<div id="historyList">No guesses entered yet.</div>
+</div>
+
+</div>
+</div>
+
+<script>
+const canvas = document.getElementById("grid");
+const ctx = canvas.getContext("2d");
+const tooltip = document.getElementById("tooltip");
+
+const SPACING = 5;
+const OFFSET = 30;
+const GRID_PIXELS = 500;
+const RADIUS = 1.5;
+
+let guesses = [];
+let hovered = null;
+
+function manhattanDistance(x1, y1, x2, y2) {
+    return Math.abs(x1-x2) + Math.abs(y1-y2);
+}
+
+function getColor(x, y) {
+    let matches = 0;
+
+    for (const g of guesses) {
+        if (manhattanDistance(x, y, g.x, g.y) === g.distance) {
+            matches++;
+        }
+    }
+
+    // Guessed coordinates take priority.
+    if (guesses.some(g => g.x === x && g.y === y)) {
+        return "purple";
+    }
+
+    if (guesses.length >= 2 && matches === guesses.length) {
+        return "green";
+    }
+
+    if (matches > 0) {
+        return "orange";
+    }
+
+    return "blue";
+}
+
+function drawGrid() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Draw coordinate circles.
+    for (let x = 0; x <= 100; x++) {
+        for (let y = 0; y <= 100; y++) {
+            const px = OFFSET + x * SPACING;
+            const py = OFFSET + (100-y) * SPACING;
+
+            ctx.beginPath();
+            ctx.arc(px, py, RADIUS, 0, Math.PI*2);
+            ctx.fillStyle = getColor(x,y);
+            ctx.fill();
+        }
+    }
+
+    // Axis lines.
+    ctx.strokeStyle = "#333";
+    ctx.lineWidth = 1.5;
+
+    ctx.beginPath();
+    ctx.moveTo(OFFSET, OFFSET);
+    ctx.lineTo(OFFSET, OFFSET + GRID_PIXELS);
+    ctx.lineTo(OFFSET + GRID_PIXELS, OFFSET + GRID_PIXELS);
+    ctx.stroke();
+
+    // X axis labels and tick marks.
+    ctx.fillStyle = "#222";
+    ctx.font = "11px Arial";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+
+    for (let x = 0; x <= 100; x += 10) {
+        const px = OFFSET + x * SPACING;
+
+        ctx.beginPath();
+        ctx.moveTo(px, OFFSET + GRID_PIXELS);
+        ctx.lineTo(px, OFFSET + GRID_PIXELS + 5);
+        ctx.stroke();
+
+        ctx.fillText(x, px, OFFSET + GRID_PIXELS + 8);
+    }
+
+    // Y axis labels and tick marks.
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+
+    for (let y = 0; y <= 100; y += 10) {
+        const py = OFFSET + (100-y) * SPACING;
+
+        ctx.beginPath();
+        ctx.moveTo(OFFSET - 5, py);
+        ctx.lineTo(OFFSET, py);
+        ctx.stroke();
+
+        ctx.fillText(y, OFFSET - 8, py);
+    }
+
+    // Axis titles.
+    ctx.font = "bold 13px Arial";
+    ctx.textAlign = "center";
+    ctx.fillText("X Coordinate", OFFSET + GRID_PIXELS/2, 548);
+
+    ctx.save();
+    ctx.translate(9, OFFSET + GRID_PIXELS/2);
+    ctx.rotate(-Math.PI/2);
+    ctx.fillText("Y Coordinate", 0, 0);
+    ctx.restore();
+
+    // Highlight currently hovered coordinate.
+    if (hovered) {
+        const px = OFFSET + hovered.x * SPACING;
+        const py = OFFSET + (100-hovered.y) * SPACING;
+
+        ctx.beginPath();
+        ctx.arc(px, py, 4, 0, Math.PI*2);
+        ctx.fillStyle = "#ff3333";
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(px, py, 7, 0, Math.PI*2);
+        ctx.strokeStyle = "#ff3333";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+    }
+
+    const matchingAll = guesses.length >= 2
+        ? countMatchingAll()
+        : "N/A";
+
+    document.getElementById("stats").textContent =
+        "Guesses: " + guesses.length +
+        " | Coordinates matching all guesses: " + matchingAll;
+}
+
+function countMatchingAll() {
+    let count = 0;
+
+    for (let x = 0; x <= 100; x++) {
+        for (let y = 0; y <= 100; y++) {
+            if (guesses.every(g =>
+                manhattanDistance(x,y,g.x,g.y) === g.distance
+            )) {
+                count++;
+            }
+        }
+    }
+
+    return count;
+}
+
+// Convert mouse position into grid coordinate.
+canvas.addEventListener("mousemove", function(event) {
+    const rect = canvas.getBoundingClientRect();
+
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+
+    const px = (event.clientX - rect.left) * scaleX;
+    const py = (event.clientY - rect.top) * scaleY;
+
+    const x = Math.round((px - OFFSET) / SPACING);
+    const y = 100 - Math.round((py - OFFSET) / SPACING);
+
+    if (
+        x >= 0 && x <= 100 &&
+        y >= 0 && y <= 100
+    ) {
+        hovered = {x,y};
+
+        tooltip.style.display = "block";
+        tooltip.textContent = `Coordinate: (${x}, ${y})`;
+
+        const wrapper = canvas.parentElement;
+        const wrapperRect = wrapper.getBoundingClientRect();
+
+        tooltip.style.left =
+            Math.min(event.clientX - wrapperRect.left + 12,
+                     wrapper.clientWidth - 140) + "px";
+
+        tooltip.style.top =
+            Math.max(0, event.clientY - wrapperRect.top - 30) + "px";
+    } else {
+        hovered = null;
+        tooltip.style.display = "none";
+    }
+
+    drawGrid();
+});
+
+canvas.addEventListener("mouseleave", function() {
+    hovered = null;
+    tooltip.style.display = "none";
+    drawGrid();
+});
+
+function addGuess() {
+    const x = Number(document.getElementById("guessX").value);
+    const y = Number(document.getElementById("guessY").value);
+    const distance = Number(document.getElementById("distance").value);
+
+    const message = document.getElementById("message");
+
+    if (
+        !Number.isInteger(x) ||
+        !Number.isInteger(y) ||
+        !Number.isInteger(distance) ||
+        x < 0 || x > 100 ||
+        y < 0 || y > 100 ||
+        distance < 0 || distance > 200
+    ) {
+        message.textContent = "Please enter valid integer coordinates (0–100) and distance (0–200).";
+        return;
+    }
+
+    message.textContent = "";
+
+    guesses.push({x,y,distance});
+
+    updateHistory();
+    drawGrid();
+
+    document.getElementById("distance").value = "";
+    document.getElementById("distance").focus();
+}
+
+function updateHistory() {
+    const list = document.getElementById("historyList");
+    list.innerHTML = "";
+
+    guesses.forEach((g,index) => {
+        const item = document.createElement("div");
+        item.className = "history-item";
+        item.textContent =
+            `Guess ${index+1}: (${g.x}, ${g.y}) — Distance: ${g.distance}`;
+        list.appendChild(item);
+    });
+}
+
+function resetGame() {
+    guesses = [];
+    hovered = null;
+
+    document.getElementById("guessX").value = 50;
+    document.getElementById("guessY").value = 50;
+    document.getElementById("distance").value = "";
+    document.getElementById("message").textContent = "";
+    document.getElementById("historyList").textContent = "No guesses entered yet.";
+    tooltip.style.display = "none";
+
+    drawGrid();
+}
+
+drawGrid();
+</script>
+
+</body>
+</html>
